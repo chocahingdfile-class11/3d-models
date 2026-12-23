@@ -493,3 +493,546 @@
         threeUrls, 0,
         () => loadScript(
           orbitUrls, 0
+,
+          () => {
+            if (typeof THREE === 'undefined' || typeof THREE.OrbitControls === 'undefined') {
+              showError('ब्राउज़र 3D इंजन लोड नहीं कर पाया। कृपया Chrome में खोलें।');
+              return;
+            }
+            try {
+              initScene();
+              statusOverlay.style.display = 'none';
+            } catch (err) {
+              showError('इस फ़ोन में WebGL 3D शुरू नहीं हो पाया। दूसरे टैब बंद करके रिफ्रेश करें।');
+            }
+          },
+          () => showError('टच कंट्रोल लोड नहीं हुआ। इंटरनेट चालू करके फिर से प्रयास करें।')
+        ),
+        () => showError('इंटरनेट कनेक्शन धीमा या बंद है, इसलिए 3D इंजन लोड नहीं हो सका।')
+      );
+
+      function initScene() {
+        const toastEl = document.getElementById('toast');
+        let toastTimer = null;
+        function showToast(msg) {
+          toastEl.textContent = msg;
+          toastEl.style.display = 'block';
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => { toastEl.style.display = 'none'; }, 3200);
+        }
+
+        const btnFull = document.getElementById('btn-full');
+        const isFs = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+        const updateFsBtn = () => { btnFull.textContent = isFs() ? '✕ छोटा' : '⛶ फुल'; };
+        btnFull.addEventListener('click', () => {
+          const el = document.documentElement;
+          try {
+            if (!isFs()) {
+              const req = el.requestFullscreen || el.webkitRequestFullscreen;
+              if (req) {
+                const res = req.call(el);
+                if (res && res.catch) res.catch(() => showToast('मेन्यू से Add to Home Screen चुनें।'));
+              } else showToast('फ़ोन आड़ा (Landscape) करके बड़ी स्क्रीन में देखें।');
+            } else {
+              const exit = document.exitFullscreen || document.webkitExitFullscreen;
+              if (exit) exit.call(document);
+            }
+          } catch (e) { showToast('फ़ोन आड़ा (Landscape) करके बड़ी स्क्रीन में देखें।'); }
+        });
+        document.addEventListener('fullscreenchange', updateFsBtn);
+        document.addEventListener('webkitfullscreenchange', updateFsBtn);
+
+        const container = document.getElementById('canvas-wrap');
+        const scene = new THREE.Scene();
+        const isLandscapeCompact = () => window.innerWidth > window.innerHeight && window.innerHeight <= 540;
+        let currentMode = 'cut';
+
+        function getTargetPos() {
+          if (isLandscapeCompact()) return new THREE.Vector3(currentMode === 'exp' ? 0.55 : 0.9, -0.05, 0);
+          return new THREE.Vector3(currentMode === 'exp' ? -0.22 : 0, currentMode === 'exp' ? -0.35 : -0.42, 0);
+        }
+        function getCameraDist() {
+          const aspect = window.innerWidth / window.innerHeight;
+          if (currentMode === 'exp') return aspect < 0.7 ? 20.5 : (aspect < 1.1 ? 17.0 : 13.8);
+          return aspect < 0.7 ? 16.0 : (aspect < 1.1 ? 13.4 : 11.4);
+        }
+
+        const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+        camera.position.set(0, 0.45, getCameraDist());
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'default' });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.outputEncoding = THREE.sRGBEncoding;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.1;
+        container.appendChild(renderer.domElement);
+        renderer.domElement.addEventListener('webglcontextlost', (e) => {
+          e.preventDefault();
+          showError('RAM कम होने से 3D दृश्य रुका। दूसरे टैब बंद करके रिफ्रेश करें।');
+        });
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.09;
+        controls.enablePan = false;
+        controls.minDistance = 5.0;
+        controls.maxDistance = 26.0;
+        controls.target.copy(getTargetPos());
+        controls.update();
+
+        scene.add(new THREE.AmbientLight(0xdbeafe, 0.85));
+        const keyLight = new THREE.DirectionalLight(0xffffff, 1.1); keyLight.position.set(6, 9, 8); scene.add(keyLight);
+        const fillLight = new THREE.DirectionalLight(0x93c5fd, 0.55); fillLight.position.set(-7, 2, 6); scene.add(fillLight);
+        const rimLight = new THREE.DirectionalLight(0xfef3c7, 0.45); rimLight.position.set(0, 5, -8); scene.add(rimLight);
+
+        const flaskRoot = new THREE.Group(); scene.add(flaskRoot);
+        function createLayer() {
+          const root = new THREE.Group(), back = new THREE.Group(), front = new THREE.Group(), cap = new THREE.Group();
+          root.add(back, front, cap); flaskRoot.add(root);
+          return { root, back, front, cap };
+        }
+        const steelLayer = createLayer(), rubberLayer = createLayer(), outerGlassLayer = createLayer();
+        const innerLayer = createLayer(), stopperLayer = createLayer(), cupLayer = createLayer();
+        const allLayers = [steelLayer, rubberLayer, outerGlassLayer, innerLayer, stopperLayer, cupLayer];
+
+        const waterGlowLight = new THREE.PointLight(0xff6b35, 0.85, 6);
+        waterGlowLight.position.set(0, -0.5, 0.9); innerLayer.root.add(waterGlowLight);
+
+        const SEGMENTS = 24;
+        const easeVal = (t) => t * t * (3 - 2 * t);
+        function arcPts(cx, cy, rx, ry, a0, a1, n) {
+          const p = [];
+          for (let i = 0; i <= n; i++) { const a = a0 + (a1 - a0) * (i / n); p.push(new THREE.Vector2(Math.max(0.002, cx + rx * Math.cos(a)), cy + ry * Math.sin(a))); }
+          return p;
+        }
+        function smoothEasePts(r1, y1, r2, y2, n) {
+          const p = [];
+          for (let i = 1; i <= n; i++) { const t = i / n; p.push(new THREE.Vector2(r1 + (r2 - r1) * easeVal(t), y1 + (y2 - y1) * t)); }
+          return p;
+        }
+        function makeLatheHalf(pts, mat, isBack, order) {
+          const m = new THREE.Mesh(new THREE.LatheGeometry(pts, SEGMENTS, isBack ? Math.PI / 2 : -Math.PI / 2, Math.PI), mat);
+          if (order !== undefined) m.renderOrder = order;
+          return m;
+        }
+        function makeShapeCap(outP, inP, mat, sign, zOff, order) {
+          const c = inP ? outP.concat(inP.slice().reverse()) : outP, s = new THREE.Shape();
+          c.forEach((p, i) => i === 0 ? s.moveTo(p.x * sign, p.y) : s.lineTo(p.x * sign, p.y));
+          s.closePath();
+          const m = new THREE.Mesh(new THREE.ShapeGeometry(s), mat);
+          m.position.z = zOff || 0.002; if (order !== undefined) m.renderOrder = order;
+          return m;
+        }
+
+        const frontMaterials = [];
+        function trackFront(mat, op) {
+          mat.userData.baseOpacity = op; mat.userData.wasTrans = mat.transparent; mat.userData.wasDepth = mat.depthWrite; mat.userData.fading = false;
+          frontMaterials.push(mat); return mat;
+        }
+        const outerMat = () => new THREE.MeshStandardMaterial({ color: 0x1d5b96, metalness: 0.55, roughness: 0.3, side: THREE.DoubleSide });
+        const cupMat = () => new THREE.MeshStandardMaterial({ color: 0x0f3b66, metalness: 0.5, roughness: 0.32, side: THREE.DoubleSide });
+        const glassMat = () => new THREE.MeshStandardMaterial({ color: 0xbae6fd, metalness: 0.1, roughness: 0.1, transparent: true, opacity: 0.42, depthWrite: false, side: THREE.DoubleSide });
+        const silverMat = () => new THREE.MeshStandardMaterial({ color: 0xf1f5f9, metalness: 0.94, roughness: 0.15, emissive: 0x1e293b, emissiveIntensity: 0.25, side: THREE.DoubleSide });
+        const rubberMat = () => new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, side: THREE.DoubleSide });
+        const stopperMat = () => new THREE.MeshStandardMaterial({ color: 0xb46b32, roughness: 0.72, side: THREE.DoubleSide });
+        const waterMat = (op) => new THREE.MeshStandardMaterial({ color: 0xff5a1f, emissive: 0x9a1c00, emissiveIntensity: 0.55, roughness: 0.2, transparent: true, opacity: op, side: THREE.DoubleSide });
+        // PART_2_END
+        const outerBackMat = outerMat(), outerFrontMat = trackFront(outerMat(), 1.0);
+        const cupBackMat = cupMat(), cupFrontMat = trackFront(cupMat(), 1.0);
+        const glassBackMat = glassMat(), glassFrontMat = trackFront(glassMat(), 0.42);
+        const silverBackMat = silverMat(), silverFrontMat = trackFront(silverMat(), 1.0);
+        const rubberBackMat = rubberMat(), rubberFrontMat = trackFront(rubberMat(), 1.0);
+        const stopperBackMat = stopperMat(), stopperFrontMat = trackFront(stopperMat(), 1.0);
+        const waterBackMat = waterMat(0.9), waterFrontMat = trackFront(waterMat(0.84), 0.84);
+        const waterTopBackMat = waterMat(0.94), waterTopFrontMat = trackFront(waterMat(0.9), 0.9);
+
+        const capOuterMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.35, side: THREE.DoubleSide });
+        const capCupMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.55, roughness: 0.38, side: THREE.DoubleSide });
+        const capGlassMat = new THREE.MeshStandardMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
+        const capSilverMat = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.9, emissive: 0x475569, emissiveIntensity: 0.45, side: THREE.DoubleSide });
+        const capVacuumMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.19, depthWrite: false, side: THREE.DoubleSide });
+        const capRubberMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.85, side: THREE.DoubleSide });
+        const capStopperMat = new THREE.MeshStandardMaterial({ color: 0xc97b3b, roughness: 0.72, side: THREE.DoubleSide });
+        const capWaterMat = new THREE.MeshStandardMaterial({ color: 0xff6229, emissive: 0xaa2200, emissiveIntensity: 0.5, transparent: true, opacity: 0.74, side: THREE.DoubleSide });
+
+        function addHollow(outP, inP, bMat, fMat, cMat, layer, order) {
+          const wall = outP.concat(inP.slice().reverse());
+          layer.back.add(makeLatheHalf(wall, bMat, true, order));
+          layer.front.add(makeLatheHalf(wall, fMat, false, order));
+          if (cMat) {
+            layer.cap.add(makeShapeCap(outP, inP, cMat, 1, 0.002, order));
+            layer.cap.add(makeShapeCap(outP, inP, cMat, -1, 0.002, order));
+          }
+        }
+
+        const V = (x, y) => new THREE.Vector2(x, y);
+
+        const steelOut = [V(0.002, -2.90), V(1.14, -2.90), V(1.26, -2.77), V(1.28, -2.65), V(1.28, 1.00)]
+          .concat(smoothEasePts(1.28, 1.00, 0.72, 1.78, 9), [V(0.72, 2.24)]);
+        const steelIn = [V(0.002, -2.68), V(1.21, -2.68), V(1.21, 1.00)]
+          .concat(smoothEasePts(1.21, 1.00, 0.65, 1.78, 9), [V(0.65, 2.24)]);
+        addHollow(steelOut, steelIn, outerBackMat,
+outerFrontMat, capOuterMat, steelLayer, 5);
+
+        const bandB = silverMat(), bandF = trackFront(silverMat(), 1.0);
+        addHollow([V(1.285, 0.85), V(1.285, 1.02)], [V(1.274, 0.85), V(1.274, 1.02)], bandB, bandF, null, steelLayer, 5);
+
+        addHollow([V(0.28, -2.68), V(0.86, -2.68), V(0.86, -2.42), V(0.28, -2.42)], [V(0.28, -2.68), V(0.28, -2.42)], rubberBackMat, rubberFrontMat, capRubberMat, rubberLayer, 2);
+        addHollow([V(0.65, 1.98), V(0.65, 2.21)], [V(0.62, 1.98), V(0.62, 2.21)], rubberBackMat, rubberFrontMat, capRubberMat, rubberLayer, 2);
+
+        const outerGlassOut = arcPts(0, -1.85, 1.12, 0.57, -Math.PI / 2, 0, 10).concat([V(1.12, 1.00)], smoothEasePts(1.12, 1.00, 0.62, 1.65, 9), [V(0.62, 2.20)]);
+        const outerGlassIn = arcPts(0, -1.85, 1.07, 0.52, -Math.PI / 2, 0, 10).concat([V(1.07, 1.00)], smoothEasePts(1.07, 1.00, 0.57, 1.65, 9), [V(0.57, 2.13)]);
+        addHollow(outerGlassOut, outerGlassIn, glassBackMat, glassFrontMat, capGlassMat, outerGlassLayer, 4);
+
+        const tipPts = [V(0.002, -2.61), V(0.03, -2.58), V(0.095, -2.40), V(0.002, -2.40)];
+        outerGlassLayer.back.add(makeLatheHalf(tipPts, glassBackMat, true, 4));
+        outerGlassLayer.front.add(makeLatheHalf(tipPts, glassFrontMat, false, 4));
+        outerGlassLayer.cap.add(makeShapeCap(tipPts, null, capGlassMat, 1, 0.003, 4));
+        outerGlassLayer.cap.add(makeShapeCap(tipPts, null, capGlassMat, -1, 0.003, 4));
+
+        const silverOut = arcPts(0, -1.65, 0.925, 0.495, -Math.PI / 2, 0, 10).concat([V(0.925, 1.00)], smoothEasePts(0.925, 1.00, 0.535, 1.65, 9), [V(0.535, 2.09)]);
+        const silverIn = arcPts(0, -1.65, 0.892, 0.462, -Math.PI / 2, 0, 10).concat([V(0.892, 1.00)], smoothEasePts(0.892, 1.00, 0.502, 1.65, 9), [V(0.502, 2.09)]);
+        addHollow(silverOut, silverIn, silverBackMat, silverFrontMat, capSilverMat, innerLayer, 2);
+
+        const vacBandGroup = new THREE.Group();
+        vacBandGroup.add(makeShapeCap(outerGlassIn, silverOut, capVacuumMat, 1, 0.001, 1));
+        vacBandGroup.add(makeShapeCap(outerGlassIn, silverOut, capVacuumMat, -1, 0.001, 1));
+        outerGlassLayer.cap.add(vacBandGroup);
+
+        const innerGlassOut = arcPts(0, -1.65, 0.89, 0.46, -Math.PI / 2, 0, 10).concat([V(0.89, 1.00)], smoothEasePts(0.89, 1.00, 0.50, 1.65, 9), [V(0.50, 2.20)]);
+        const innerGlassIn = arcPts(0, -1.65, 0.84, 0.41, -Math.PI / 2, 0, 10).concat([V(0.84, 1.00)], smoothEasePts(0.84, 1.00, 0.45, 1.65, 9), [V(0.45, 2.20)]);
+        addHollow(innerGlassOut, innerGlassIn, glassBackMat, glassFrontMat, capGlassMat, innerLayer, 3);
+
+        const safeLineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.82, 0.85, 0.04), new THREE.Vector3(0.82, 0.85, 0.04)]);
+        const safeLine = new THREE.Line(safeLineGeo, new THREE.LineDashedMaterial({ color: 0x4ade80, dashSize: 0.12, gapSize: 0.08 }));
+        safeLine.computeLineDistances();
+        innerLayer.cap.add(safeLine);
+
+        const stopperOut = [V(0.002, 1.72), V(0.41, 1.72), V(0.445, 2.24), V(0.68, 2.26), V(0.68, 2.52), V(0.002, 2.52)];
+        stopperLayer.back.add(makeLatheHalf(stopperOut, stopperBackMat, true, 5));
+        stopperLayer.front.add(makeLatheHalf(stopperOut, stopperFrontMat, false, 5));
+        stopperLayer.cap.add(makeShapeCap(stopperOut, null, capStopperMat, 1, 0.002, 5));
+        stopperLayer.cap.add(makeShapeCap(stopperOut, null, capStopperMat, -1, 0.002, 5));
+        [1.90, 2.08].forEach((ry) => {
+          addHollow([V(0.415, ry - 0.03), V(0.455, ry - 0.03), V(0.455, ry + 0.03), V(0.415, ry + 0.03)], [V(0.415, ry - 0.03), V(0.415, ry + 0.03)], rubberBackMat, rubberFrontMat, capRubberMat, stopperLayer, 6);
+        });
+
+        const cupOut = [V(0.77, 2.22), V(0.75, 2.86)].concat(arcPts(0.55, 2.86, 0.20, 0.16, 0, Math.PI / 2, 6), [V(0.002, 3.02)]);
+        const cupIn = [V(0.70, 2.22), V(0.68, 2.84)].concat(arcPts(0.51, 2.84, 0.17, 0.11, 0, Math.PI / 2, 6), [V(0.002, 2.95)]);
+        addHollow(cupOut, cupIn, cupBackMat, cupFrontMat, capCupMat, cupLayer, 6);
+
+        const waterBackMesh = new THREE.Mesh(new THREE.BufferGeometry(), waterBackMat); waterBackMesh.renderOrder = 1; innerLayer.back.add(waterBackMesh);
+        const waterFrontMesh = new THREE.Mesh(new THREE.BufferGeometry(), waterFrontMat); waterFrontMesh.renderOrder = 1; innerLayer.front.add(waterFrontMesh);
+        const waterCapMesh = new THREE.Mesh(new THREE.BufferGeometry(), capWaterMat); waterCapMesh.position.z = 0.001; waterCapMesh.renderOrder = 1; innerLayer.cap.add(waterCapMesh);
+        const waterTopBack = new THREE.Mesh(new THREE.BufferGeometry(), waterTopBackMat); waterTopBack.rotation.x = -Math.PI / 2; waterTopBack.renderOrder = 2; innerLayer.back.add(waterTopBack);
+        const waterTopFront = new THREE.Mesh(new THREE.BufferGeometry(), waterTopFrontMat); waterTopFront.rotation.x = -Math.PI / 2; waterTopFront.renderOrder = 2; innerLayer.front.add(waterTopFront);
+
+        const pourMat = new THREE.MeshBasicMaterial({ color: 0xff7849, transparent: true, opacity: 0.88 });
+        const pourStream = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.095, 1, 10), pourMat); pourStream.visible = false; innerLayer.cap.add(pourStream);
+        const rippleMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.75, side: THREE.DoubleSide });
+        const rippleRing = new THREE.Mesh(new THREE.RingGeometry(0.07, 0.14, 16), rippleMat); rippleRing.rotation.x = -Math.PI / 2; rippleRing.visible = false; innerLayer.cap.add(rippleRing);
+        // PART_3_END
+        function mlToWaterY(ml) {
+          if (ml <= 0) return -2.035;
+          if (ml <= 150) return -2.035 + (ml / 150) * 0.535;
+          if (ml <= 850) return -1.50 + ((ml - 150) / 700) * 2.35;
+          return 0.85 + ((ml - 850) / 150) * 0.74;
+        }
+        function getWaterRadiusAtY(y) {
+          if (y <= -2.035) return 0.02;
+          if (y < -1.65) {
+            const dy = (y + 1.65) / 0.385;
+            return Math.max(0.04, 0.815 * Math.sqrt(Math.max(0, 1 - dy * dy)));
+          }
+          if (y <= 1.00) return 0.815;
+          return 0.815 + (0.43 - 0.815) * easeVal(Math.min(1, (y - 1.00) / 0.65));
+        }
+        function getWaterProfile(maxY) {
+          const pts = [];
+          for (let i = 0; i <= 8; i++) {
+            const a = -Math.PI / 2 + (Math.PI / 2) * (i / 8), py = -1.65 + 0.385 * Math.sin(a);
+            if (py >= maxY) break;
+            pts.push(new THREE.Vector2(Math.max(0.002, 0.815 * Math.cos(a)), py));
+          }
+          if (maxY > -1.65 && maxY <= 1.00) pts.push(new THREE.Vector2(0.815, maxY));
+          else if (maxY > 1.00) {
+            pts.push(new THREE.Vector2(0.815, 1.00));
+            for (let i = 1; i <= 6; i++) {
+              const t = i / 6, py = 1.00 + t * 0.65;
+              if (py >= maxY) { pts.push(new THREE.Vector2(getWaterRadiusAtY(maxY), maxY)); break; }
+              pts.push(new THREE.Vector2(0.815 + (0.43 - 0.815) * easeVal(t), py));
+            }
+          } else pts.push(new THREE.Vector2(getWaterRadiusAtY(maxY), maxY));
+          return pts;
+        }
+        let currentMl = 400, lastBuiltMl = -1, waterTopY = mlToWaterY(currentMl);
+        function rebuildWater(ml) {
+          const c = Math.max(0, Math.min(1000, Math.round(ml)));
+          waterTopY = mlToWaterY(c);
+          const hasW = c >= 10;
+          [waterBackMesh, waterFrontMesh, waterCapMesh, waterTopBack, waterTopFront].forEach((m) => { m.visible = hasW; });
+          if (!hasW) return;
+          const profile = getWaterProfile(waterTopY);
+          const solidPts = profile.concat([new THREE.Vector2(0.002, waterTopY)]);
+          waterBackMesh.geometry.dispose();
+          waterBackMesh.geometry = new THREE.LatheGeometry(solidPts, 20, Math.PI / 2, Math.PI);
+          waterFrontMesh.geometry.dispose();
+          waterFrontMesh.geometry = new THREE.LatheGeometry(solidPts, 20, -Math.PI / 2, Math.PI);
+          const s = new THREE.Shape();
+          profile.forEach((p, i) => i === 0 ? s.moveTo(p.x, p.y) : s.lineTo(p.x, p.y));
+          profile.slice().reverse().forEach((p) => s.lineTo(-p.x, p.y));
+          s.closePath();
+          waterCapMesh.geometry.dispose();
+          waterCapMesh.geometry = new THREE.ShapeGeometry(s);
+          const topR = getWaterRadiusAtY(waterTopY);
+          waterTopBack.geometry.dispose();
+          waterTopBack.geometry = new THREE.CircleGeometry(topR, 20, 0, Math.PI);
+          waterTopBack.position.y = waterTopY + 0.002;
+          waterTopFront.geometry.dispose();
+          waterTopFront.geometry = new THREE.CircleGeometry(topR, 20, Math.PI, Math.PI);
+          waterTopFront.position.y = waterTopY + 0.002;
+        }
+        const bubbleGroup = new THREE.Group(), bubbleMat = new THREE.MeshBasicMaterial({ color: 0xffe4c4, transparent: true, opacity: 0.72 }), bubbleGeo = new THREE.SphereGeometry(0.035, 6, 6), bubbles = [];
+        for (let i = 0; i < 12; i++) {
+          const m = new THREE.Mesh(bubbleGeo, bubbleMat), ang = Math.PI + Math.random() * Math.PI, r = 0.08 + Math.random() * 0.55;
+          m.position.set(Math.cos(ang) * r, -1.7 + Math.random() * 2.0, Math.sin(ang) * r * 0.6);
+          m.userData = { speed: 0.35 + Math.random() * 0.5, phase: Math.random() * 6, baseX: m.position.x };
+          bubbleGroup.add(m); bubbles.push(m);
+        }
+        innerLayer.cap.add(bubbleGroup);
+        const iceGroup = new THREE.Group(), iceMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.18, transparent: true, opacity: 0.85 });
+        const iceCubes = [[-0.32,0.2,-0.2],[0.22,0.1,-0.22],[0.02,-0.1,-0.3],[-0.14,-0.3,-0.2]].map((p, i) => {
+          const c = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.2, 0.2), iceMat);
+          c.position.set(p[0], p[1], p[2]); c.rotation.set(i * 0.5, i * 0.7, 0.2);
+          c.userData = { phase: i * 1.3, offsetFrac: 0.45 + i * 0.13 };
+          iceGroup.add(c); return c;
+        });
+        iceGroup.visible = false; innerLayer.cap.add(iceGroup);
+        const arrowsGroup = new THREE.Group(), heatArrows = [];
+        function buildArrow(col) {
+          const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: col });
+          const sh = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.24, 6), m); sh.rotation.z = -Math.PI / 2;
+          const hd = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 8), m); hd.rotation.z = -Math.PI / 2; hd.position.x = 0.15;
+          g.add(sh, hd); return g;
+        }
+        [-1, 1].forEach((side) => [-0.55, 0.15].forEach((yPos, i) => {
+          const a = buildArrow(0xfde047); a.position.set(side * 0.42, yPos, 0.09);
+          a.userData = { side, yPos, phase: i * 0.4 + (side === 1 ? 0.15 : 0) };
+          arrowsGroup.add(a); heatArrows.push(a);
+        }));
+        innerLayer.cap.add(arrowsGroup);
+        // PART_4_END
+        const labelDefs = [
+          { id: 'steel', side: 'left', color: '#38bdf8', text: 'बाहरी स्टील कवर', parent: steelLayer.root, local: new THREE.Vector3(-1.24, 0.42, 0.02), desc: 'यह बाहरी खोल अंदर की नाज़ुक काँच की बोतल को झटके और टूटने से बचाता है।' },
+          { id: 'outerGlass', side: 'left', color: '#67e8f9', text: 'बाहरी काँच', parent: outerGlassLayer.root, local: new THREE.Vector3(-1.09, -0.35, 0.02), desc: 'दोहरी दीवार का बाहरी काँच वैक्यूम (निर्वात) को चारों ओर से सील रखता है।' },
+          { id: 'vacuum', side: 'left', color: '#818cf8', text: 'वैक्यूम (~3–5 mm)', parent: outerGlassLayer.root, local: new THREE.Vector3(-1.00, -1.18, 0.02), desc: 'यहाँ हवा निकाली होती है, जिससे चालन और संवहन से गर्मी बाहर नहीं जाती। यहाँ पानी नहीं जाता।' },
+          { id: 'rubber', side: 'left', color: '#94a3b8', text: 'रबर सपोर्ट', parent: rubberLayer.root, local: new THREE.Vector3(-0.56, -2.56, 0.02), desc: 'रबर पैड काँच की बोतल को सहारा देता है और तली से ऊष्मा नुकसान कम करता है।' },
+          { id: 'lid', side: 'right', color: '#f59e0b', text: 'ढक्कन व स्टॉपर', parent: stopperLayer.root, local: new THREE.Vector3(0.54, 2.38, 0.02), desc: 'इंसुलेटिंग ढक्कन भाप रोकता है। नीचे ~150 mL खाली जगह रखें ताकि पानी न छलके।' },
+          { id: 'silver', side: 'right', color: '#f8fafc', text: 'सिल्वर कोटिंग', parent: innerLayer.root, local: new THREE.Vector3(0.91, 0.45, 0.02), desc: 'चमकीली सिल्वर परत ऊष्मा किरणों (विकिरण) को वापस पानी की ओर लौटाती है।' },
+          { id: 'headspace', side: 'right', color: '#4ade80', text: 'खाली जगह (~150 mL)', parent: innerLayer.root, local: new THREE.Vector3(0.42, 1.25, 0.02), desc: 'सुरक्षित रेखा (850 mL) से ऊपर खाली जगह छोड़ने से ढक्कन बंद करते समय पानी नहीं छलकता।' },
+          { id: 'water', side: 'right', color: '#fb923c', text: 'गर्म पानी', parent: innerLayer.root, local: new THREE.Vector3(0.32, -0.95, 0.02), desc: 'पानी केवल भीतरी काँच की बोतल में भरता है (~850 mL सुरक्षित सीमा, कुल ~1000 mL)।' }
+        ];
+        const labelsLayer = document.getElementById('labels-layer'), leaderSvg = document.getElementById('leader-svg');
+        const infoCard = document.getElementById('info-card'), infoTitle = document.getElementById('info-title'), infoBody = document.getElementById('info-body');
+        const svgNS = 'http://www.w3.org/2000/svg'; let activeLabelId = null;
+        labelDefs.forEach((item) => {
+          const pill = document.createElement('button'); pill.className = 'label-pill'; pill.type = 'button';
+          const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = item.color;
+          const txt = document.createElement('span'); txt.textContent = item.text;
+          pill.appendChild(dot); pill.appendChild(txt);
+          pill.addEventListener('click', (e) => { e.stopPropagation(); showInfo(item); });
+          labelsLayer.appendChild(pill); item.el = pill; item.txtEl = txt; item.dotEl = dot;
+          const line = document.createElementNS(svgNS, 'line');
+          line.setAttribute('stroke', item.color); line.setAttribute('stroke-width', '1.3'); line.setAttribute('stroke-dasharray', '3 3');
+          leaderSvg.appendChild(line); item.lineEl = line;
+          const c = document.createElementNS(svgNS, 'circle');
+          c.setAttribute('r', '3.2'); c.setAttribute('fill', item.color); c.setAttribute('stroke', '#0f172a'); c.setAttribute('stroke-width', '1');
+          leaderSvg.appendChild(c); item.circleEl = c;
+        });
+        function showInfo(item) {
+          activeLabelId = item.id;
+          labelDefs.forEach((d) => d.el.classList.toggle('active', d.id === item.id));
+          infoTitle.textContent = item.text; infoBody.textContent = item.desc;
+          const bp = document.getElementById('bottom-panel').getBoundingClientRect();
+          infoCard.style.bottom = isLandscapeCompact() ? '10px' : (window.innerHeight - bp.top + 10) + 'px';
+          infoCard.classList.add('show');
+        }
+        document.getElementById('info-close').addEventListener('click', () => {
+          activeLabelId = null; labelDefs.forEach((d) => d.el.classList.remove('active')); infoCard.classList.remove('show');
+        });
+        const volSlider = document.getElementById('vol-slider'), volReadout = document.getElementById('vol-readout'), warnBanner = document.getElementById('warn-banner');
+        const btnPour = document.getElementById('btn-pour'), btnTemp = document.getElementById('btn-temp'), btnLabels = document.getElementById('btn-labels'), btnReset = document.getElementById('btn-reset');
+        const btnCut = document.getElementById('btn-mode-cut'), btnExp = document.getElementById('btn-mode-exp'), btnFullMode = document.getElementById('btn-mode-full');
+        let cutProgress = 1, cutTarget = 1, isHot = true, labelsOn = true, isPouring = false, movingCamera = false;
+        function updateVolumeUI() {
+          const ml = Math.round(currentMl); volSlider.value = ml; volReadout.textContent = ml + ' mL (' + Math.round(ml / 10) + '%)';
+          if (ml > 850) { warnBanner.className = 'danger'; warnBanner.textContent = '⚠️ 850 mL से ऊपर! ~' + (ml - 850) + ' mL पानी छलक सकता है।'; }
+          else if (ml === 0) { warnBanner.className = ''; warnBanner.textContent = 'थर्मस खाली है • पानी भरें दबाएं या स्लाइडर खिसकाएं'; }
+          else { warnBanner.className = ''; warnBanner.textContent = 'सुरक्षित सीमा 850 mL • ' + (850 - ml) + ' mL और भर सकते हैं'; }
+          btnPour.className = isPouring ? 'btn btn-stop' : 'btn btn-blue';
+          btnPour.textContent = isPouring ? '⏹ रोकें' : (ml >= 840 ? '↺ खाली करें' : '💧 पानी भरें');
+          if (Math.abs(ml - lastBuiltMl) >= 5 || ml === 0 || ml === 850 || ml === 1000) { lastBuiltMl = ml; rebuildWater(ml); }
+        }
+        function setMode(mode) {
+          currentMode = mode; cutTarget = mode === 'full' ? 0 : 1;
+          btnCut.classList.toggle('active', mode === 'cut'); btnExp.classList.toggle('active', mode === 'exp'); btnFullMode.classList.toggle('active', mode === 'full');
+          if (mode === 'full') { isPouring = false; infoCard.classList.remove('show'); }
+          movingCamera = true; updateVolumeUI();
+        }
+        btnCut.addEventListener('click', () => setMode('cut'));
+        btnExp.addEventListener('click', () => setMode('exp'));
+        btnFullMode.addEventListener('click', () => setMode('full'));
+        volSlider.addEventListener('input', () => { isPouring = false; currentMl = Number(volSlider.value); updateVolumeUI(); });
+        btnPour.addEventListener('click', () => {
+          if (isPouring) { isPouring = false; updateVolumeUI(); return; }
+          if (currentMl >= 840) { currentMl = 0; updateVolumeUI(); return; }
+          if (currentMode === 'full') setMode('cut');
+          isPouring = true; updateVolumeUI();
+        });
+        function applyTempMode() {
+          const wDef = labelDefs.find((d) => d.id === 'water');
+          if (isHot) {
+            btnTemp.className = 'btn btn-hot'; btnTemp.textContent = '🔥 गर्म पानी';
+            [waterBackMat, waterFrontMat, waterTopBackMat, waterTopFrontMat, capWaterMat].forEach((m) => { m.color.setHex(0xff5a1f); m.emissive.setHex(0x9a1c00); });
+            pourMat.color.setHex(0xff7849); waterGlowLight.color.setHex(0xff6b35);
+            wDef.text = 'गर्म पानी'; wDef.color = '#fb923c';
+            wDef.desc = 'गर्म पानी भीतरी चैंबर में रहता है; वैक्यूम और सिल्वर कोटिंग इसे (~12–24 घंटे) गर्म रखती हैं।';
+          } else {
+            btnTemp.className = 'btn btn-cold'; btnTemp.textContent = '❄️ ठंडा पानी';
+            [waterBackMat, waterFrontMat, waterTopBackMat, waterTopFrontMat, capWaterMat].forEach((m) => { m.color.setHex(0x0ea5e9); m.emissive.setHex(0x075985); });
+            pourMat.color.setHex(0x38bdf8); waterGlowLight.color.setHex(0x38bdf8);
+            wDef.text = 'ठंडा पानी'; wDef.color = '#38bdf8';
+            wDef.desc = 'वैक्यूम परत बाहरी गर्मी रोकती है, इसलिए ठंडा पानी लंबे समय तक ठंडा रहता है।';
+          }
+          wDef.txtEl.textContent = wDef.text; wDef.dotEl.style.background = wDef.color;
+          wDef.lineEl.setAttribute('stroke', wDef.color); wDef.circleEl.setAttribute('fill', wDef.color);
+          if (activeLabelId === 'water') showInfo(wDef);
+        }
+        btnTemp.addEventListener('click', () => { isHot = !isHot; applyTempMode(); });
+        btnLabels.addEventListener('click', () => { labelsOn = !labelsOn; btnLabels.classList.toggle('active', labelsOn); });
+        btnReset.addEventListener('click', () => { labelsOn = true; btnLabels.classList.add('active'); movingCamera = true; });
+        controls.addEventListener('start', () => { movingCamera = false; });
+        updateVolumeUI();
+        // PART_5_END
+        const tempVec = new THREE.Vector3();
+        const topBarEl = document.getElementById('top-bar');
+        const bottomPanelEl = document.getElementById('bottom-panel');
+
+        function updateLabels() {
+          const showNow = labelsOn && cutProgress > 0.35;
+          labelsLayer.style.opacity = showNow ? '1' : '0';
+          leaderSvg.style.opacity = showNow ? '1' : '0';
+          if (!showNow) {
+            labelDefs.forEach((d) => { d.el.style.pointerEvents = 'none'; });
+            return;
+          }
+          labelDefs.forEach((d) => { d.el.style.pointerEvents = 'auto'; });
+          const w = window.innerWidth, h = window.innerHeight, land = isLandscapeCompact();
+          const topBound = topBarEl.getBoundingClientRect().bottom + 14;
+          const bpRect = bottomPanelEl.getBoundingClientRect();
+          const bottomBound = land ? (h - 14) : (bpRect.top - 14);
+          const rightLimit = land ? (bpRect.left - 8) : (w - 6);
+          const leftPad = 6, minGap = w < 420 ? 30 : 38;
+          leaderSvg.setAttribute('width', w);
+          leaderSvg.setAttribute('height', h);
+          const leftG = [], rightG = [];
+          labelDefs.forEach((it) => {
+            tempVec.copy(it.local).applyMatrix4(it.parent.matrixWorld).project(camera);
+            it.ax = (tempVec.x * 0.5 + 0.5) * w;
+            it.ay = (-tempVec.y * 0.5 + 0.5) * h;
+            it.vis = tempVec.z < 1;
+            it.py = Math.max(topBound, Math.min(bottomBound, it.ay));
+            (it.side === 'left' ? leftG : rightG).push(it);
+          });
+          [leftG, rightG].forEach((g) => {
+            g.sort((a, b) => a.py - b.py);
+            for (let i = 1; i < g.length; i++) if (g[i].py - g[i - 1].py < minGap) g[i].py = g[i - 1].py + minGap;
+            if (g.length && g[g.length - 1].py > bottomBound) { const ov = g[g.length - 1].py - bottomBound; g.forEach((it) => { it.py -= ov; }); }
+            if (g.length && g[0].py < topBound) { const sh = topBound - g[0].py; g.forEach((it) => { it.py += sh; }); }
+          });
+          labelDefs.forEach((it) => {
+            const d = it.vis ? 'block' : 'none';
+            it.el.style.display = d; it.lineEl.style.display = d; it.circleEl.style.display = d;
+            if (!it.vis) return;
+            it.el.style.top = it.py + 'px';
+            const pw = it.el.offsetWidth || 86;
+            let ex;
+            if (it.side === 'left') { it.el.style.left = leftPad + 'px'; it.el.style.right = 'auto'; ex = leftPad + pw; }
+            else { const rp = land ? (w - rightLimit) : 6; it.el.style.right = rp + 'px'; it.el.style.left = 'auto'; ex = w - rp - pw; }
+            it.lineEl.setAttribute('x1', ex); it.lineEl.setAttribute('y1', it.py);
+            it.lineEl.setAttribute('x2', it.ax); it.lineEl.setAttribute('y2', it.ay);
+            it.circleEl.setAttribute('cx', it.ax); it.circleEl.setAttribute('cy', it.ay);
+          });
+        }
+
+        window.addEventListener('resize', () => {
+          camera.aspect = window.innerWidth / window.innerHeight;
+          camera.updateProjectionMatrix();
+          renderer.setSize(window.innerWidth, window.innerHeight);
+          movingCamera = true; updateLabels();
+        });
+
+        const clock = new THREE.Clock();
+        const tS = new THREE.Vector3(), tO = new THREE.Vector3(), tR = new THREE.Vector3();
+        const tI = new THREE.Vector3(), tSt = new THREE.Vector3(), tC = new THREE.Vector3(), dCam = new THREE.Vector3();
+
+        function animate() {
+          requestAnimationFrame(animate);
+          const dt = Math.min(clock.getDelta(), 0.05), el = clock.elapsedTime, k = Math.min(1, dt * 6.5);
+          if (Math.abs(cutTarget - cutProgress) > 0.002) {
+            cutProgress += (cutTarget - cutProgress) * k;
+            if (Math.abs(cutTarget - cutProgress) < 0.004) cutProgress = cutTarget;
+          }
+          const exp = currentMode === 'exp';
+          tS.set(exp ? -1.15 : 0, 0, 0); tO.set(exp ? -0.15 : 0, 0, 0);
+          tR.set(exp ? -0.15 : 0, exp ? -0.78 : 0, 0); tI.set(exp ? 1.05 : 0, 0, 0);
+          if (exp) { tSt.set(1.05, 0.85, 0); tC.set(1.05, 1.55, 0); }
+          else if (isPouring) { tSt.set(0.55, 1.08, 0); tC.set(0, 1.55, 0); }
+          else { tSt.set(0, 0, 0); tC.set(0, currentMode === 'cut' ? 0.35 : 0, 0); }
+          steelLayer.root.position.lerp(tS, k); outerGlassLayer.root.position.lerp(tO, k);
+          rubberLayer.root.position.lerp(tR, k); innerLayer.root.position.lerp(tI, k);
+          stopperLayer.root.position.lerp(tSt, k); cupLayer.root.position.lerp(tC, k);
+          const isPeel = cutProgress > 0.005;
+          allLayers.forEach((L) => { L.front.position.set(cutProgress * 0.4, 0, cutProgress * 1.9); L.front.visible = cutProgress < 0.99; L.cap.visible = cutProgress > 0.015; });
+          vacBandGroup.visible = cutProgress > 0.2 && !exp;
+          arrowsGroup.visible = cutProgress > 0.3 && !exp && currentMl >= 20;
+          frontMaterials.forEach((m) => {
+            m.opacity = m.userData.baseOpacity * (1 - cutProgress);
+            const needT = isPeel || m.userData.wasTrans;
+            if (m.userData.fading !== needT) { m.userData.fading = needT; m.transparent = needT; m.depthWrite = needT ? false : m.userData.wasDepth; m.needsUpdate = true; }
+          });
+          if (isPouring) {
+            currentMl += dt * 210;
+            if (currentMl >= 850) { currentMl = 850; isPouring = false; showToast('850 mL सुरक्षित सीमा तक पानी भर गया!'); }
+            updateVolumeUI();
+          }
+          pourStream.visible = isPouring; rippleRing.visible = isPouring && currentMl > 20;
+          if (isPouring) {
+            const len = Math.max(0.2, 2.95 - waterTopY);
+            pourStream.scale.set(1, len, 1); pourStream.position.set(0, waterTopY + len / 2, 0.04);
+            const p = (el * 2.5) % 1, s = 1 + p * 2.8;
+            rippleRing.position.set(0, waterTopY + 0.015, 0); rippleRing.scale.set(s, s, 1); rippleMat.opacity = 0.75 * (1 - p);
+          }
+          const showIn = cutProgress > 0.25 && currentMl >= 40;
+          bubbleGroup.visible = isHot && showIn; iceGroup.visible = !isHot && showIn;
+          if (bubbleGroup.visible) bubbles.forEach((b) => { b.position.y += b.userData.speed * dt; b.position.x = b.userData.baseX + Math.sin(el * 2.2 + b.userData.phase) * 0.025; if (b.position.y > waterTopY - 0.08 || b.position.y < -1.8) b.position.y = -1.78; });
+          if (iceGroup.visible) iceCubes.forEach((c) => { const ty = -1.85 + (waterTopY + 1.85) * c.userData.offsetFrac; c.position.y = Math.min(waterTopY - 0.14, ty) + Math.sin(el * 1.4 + c.userData.phase) * 0.025; c.rotation.y += dt * 0.2; });
+          if (arrowsGroup.visible) heatArrows.forEach((a) => {
+            const p = (el * 0.5 + a.userData.phase) % 1, s = a.userData.side;
+            if (isHot) { if (p < 0.5) { a.position.x = s * (0.25 + p); a.rotation.y = s === 1 ? 0 : Math.PI; } else { a.position.x = s * (0.75 - (p - 0.5)); a.rotation.y = s === 1 ? Math.PI : 0; } }
+            else { if (p < 0.5) { a.position.x = s * (1.75 - p * 0.9); a.rotation.y = s === 1 ? Math.PI : 0; } else { a.position.x = s * (1.30 + (p - 0.5) * 0.9); a.rotation.y = s === 1 ? 0 : Math.PI; } }
+          });
+          if (movingCamera) {
+            const tgt = getTargetPos(); dCam.set(tgt.x, 0.45, getCameraDist());
+            camera.position.lerp(dCam, k); controls.target.lerp(tgt, k);
+            if (camera.position.distanceTo(dCam) < 0.08) movingCamera = false;
+          }
+          controls.update(); flaskRoot.updateMatrixWorld(true); renderer.render(scene, camera); updateLabels();
+        }
+        animate();
+      }
+    })();
+  </script>
+</body>
+</html>
