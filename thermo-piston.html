@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1120" />
+  <title>3D ऊष्मागतिकी लैब — पिस्टन व P-V आरेख</title>
+  <style>
+    *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none}
+    html,body{width:100%;height:100vh;height:100dvh;overflow:hidden;color:#f8fafc;
+      background:radial-gradient(circle at 50% 35%,#1e293b 0%,#0b1120 75%,#050811 100%);
+      font-family:'Noto Sans Devanagari','Nirmala UI',system-ui,sans-serif}
+    #wrap{position:fixed;inset:0;touch-action:none;cursor:grab}
+    #lead,#labels{position:fixed;inset:0;pointer-events:none;z-index:5;transition:opacity .2s}
+    #lead{width:100%;height:100%;z-index:4}
+    .pill{position:fixed;pointer-events:auto;background:rgba(15,23,42,.92);border:1.5px solid rgba(148,163,184,.5);
+      color:#f1f5f9;padding:3px 7px;border-radius:999px;font-size:10.5px;font-weight:700;white-space:nowrap;
+      box-shadow:0 3px 10px rgba(0,0,0,.5);transform:translateY(-50%);cursor:pointer}
+    .pill.on{border-color:#38bdf8;background:#0369a1;color:#fff;z-index:9}
+    .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:middle}
+    #top{position:fixed;top:0;left:0;right:0;z-index:12;display:flex;justify-content:space-between;align-items:center;
+      gap:6px;padding:max(7px,env(safe-area-inset-top)) 8px 6px;pointer-events:none;
+      background:linear-gradient(180deg,rgba(5,8,17,.92),transparent)}
+    #brand{pointer-events:auto;font-size:12.5px;font-weight:800;background:rgba(15,23,42,.88);
+      border:1px solid rgba(148,163,184,.35);padding:6px 9px;border-radius:10px;white-space:nowrap}
+    .tacts{pointer-events:auto;display:flex;gap:5px}
+    .tbtn{border:1.5px solid rgba(148,163,184,.45);background:rgba(30,41,59,.95);color:#f1f5f9;
+      padding:6px 8px;min-height:33px;border-radius:9px;font-size:11px;font-weight:700;font-family:inherit;cursor:pointer}
+    .tbtn.on{border-color:#38bdf8;background:#0c4a6e}
+    .tbtn.full{background:#0284c7;border-color:#7dd3fc;color:#fff}
+    #toast{position:fixed;top:50px;left:50%;transform:translateX(-50%);z-index:30;display:none;
+      background:rgba(15,23,42,.95);border:1px solid #38bdf8;color:#e0f2fe;font-size:11.5px;padding:7px 12px;border-radius:9px;text-align:center}
+    #info{position:fixed;left:8px;right:8px;bottom:225px;margin:0 auto;max-width:440px;z-index:16;display:none;
+      background:rgba(15,23,42,.96);border:2px solid #38bdf8;border-radius:12px;padding:9px 32px 9px 11px;font-size:12px;line-height:1.45}
+    #info.show{display:block}
+    #it{font-weight:800;color:#38bdf8;margin-bottom:2px;font-size:12.5px}
+    #ic{position:absolute;top:6px;right:6px;width:24px;height:24px;border:none;border-radius:50%;background:rgba(148,163,184,.25);color:#fff;cursor:pointer}
+    #panel{position:fixed;left:6px;right:6px;bottom:max(6px,env(safe-area-inset-bottom));margin:0 auto;max-width:520px;z-index:12;
+      background:rgba(15,23,42,.93);border:1.5px solid rgba(148,163,184,.35);border-radius:14px;padding:8px;display:flex;flex-direction:column;gap:6px}
+    .prow{display:flex;gap:8px;align-items:center}
+    #pvg{width:118px;height:82px;flex-shrink:0;background:#0f172a;border:1px solid #334155;border-radius:8px}
+    .stats{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0}
+    .chiprow{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+    .sc{background:#1e293b;border:1px solid #334155;border-radius:7px;padding:3px 2px;text-align:center;font-size:10px;line-height:1.25}
+    .sc b{display:block;font-size:11px;color:#f8fafc}
+    .sc.q b{color:#fb923c}.sc.u b{color:#facc15}.sc.w b{color:#4ade80}
+    .slrow{display:flex;align-items:center;gap:6px}
+    #sl{flex:1;-webkit-appearance:none;appearance:none;height:7px;border-radius:99px;background:#334155}
+    #sl::-webkit-slider-thumb{-webkit-appearance:none;width:21px;height:21px;border-radius:50%;background:#38bdf8;border:2px solid #fff}
+    #play{border:1px solid #7dd3fc;background:#0284c7;color:#fff;padding:6px 10px;border-radius:9px;font-size:11.5px;font-weight:800;font-family:inherit;white-space:nowrap;cursor:pointer}
+    #play.run{background:#b91c1c;border-color:#fca5a5}
+    #proc-note{font-size:10.5px;color:#cbd5e1;text-align:center;background:#1e293b;border-radius:6px;padding:3px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .modes{display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+    .mbtn{border:1.5px solid #475569;background:#1e293b;color:#cbd5e1;padding:7px 2px;border-radius:9px;font-size:11px;font-weight:800;font-family:inherit;cursor:pointer;white-space:nowrap}
+    .mbtn.on{background:#0c4a6e;border-color:#38bdf8;color:#fff}
+    #ov{position:fixed;inset:0;z-index:99;background:#0b1120;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:20px;text-align:center}
+    #ot{font-size:14px;color:#e2e8f0;line-height:1.5}
+    #rb{display:none;padding:9px 18px;border-radius:10px;border:1.5px solid #38bdf8;background:#0284c7;color:#fff;font-size:13px;font-weight:800;font-family:inherit}
+    @media(orientation:landscape) and (max-height:540px){
+      #panel{left:auto;right:6px;top:48px;bottom:6px;width:246px;max-width:246px;justify-content:space-between}
+      .prow{flex-direction:column}#pvg{width:100%;height:78px}.modes{grid-template-columns:1fr 1fr}
+      #info{left:8px;right:260px;bottom:8px;max-width:none}
+    }
+  </style>
+</head>
+<body>
+  <div id="wrap"></div>
+  <svg id="lead"></svg>
+  <div id="labels"></div>
+  <div id="top">
+    <div id="brand">3D ऊष्मागतिकी लैब</div>
+    <div class="tacts">
+      <button id="blab" class="tbtn on" type="button">लेबल</button>
+      <button id="brst" class="tbtn" type="button">रीसेट</button>
+      <button id="bfull" class="tbtn full" type="button">⛶ फुल</button>
+    </div>
+  </div>
+  <div id="toast"></div>
+  <div id="info"><button id="ic" type="button">✕</button><div id="it"></div><div id="ib"></div></div>
+  <div id="panel">
+    <div class="prow">
+      <svg id="pvg" viewBox="0 0 124 88">
+        <line x1="22" y1="8" x2="22" y2="70" stroke="#64748b" stroke-width="1.2"/>
+        <line x1="22" y1="70" x2="116" y2="70" stroke="#64748b" stroke-width="1.2"/>
+        <text x="4" y="15" fill="#94a3b8" font-size="8" font-weight="700">P</text>
+        <text x="108" y="83" fill="#94a3b8" font-size="8" font-weight="700">V(L)</text>
+        <text id="pvLbl" x="26" y="15" fill="#38bdf8" font-size="7.2" font-weight="700">समदाबी</text>
+        <polyline id="pvRef" fill="none" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 2"/>
+        <polyline id="pvCurve" fill="none" stroke="#38bdf8" stroke-width="2.1"/>
+        <circle id="pvDot" r="3.6" fill="#facc15" stroke="#0f172a" stroke-width="1"/>
+      </svg>
+      <div class="stats">
+        <div class="chiprow">
+          <div class="sc">P (दाब)<b id="vP">—</b></div>
+          <div class="sc">V (आयतन)<b id="vV">—</b></div>
+          <div class="sc">T (ताप)<b id="vT">—</b></div>
+        </div>
+        <div class="chiprow">
+          <div class="sc q">ΔQ (ऊष्मा)<b id="vQ">0</b></div>
+          <div class="sc u">ΔU (आंत.)<b id="vU">0</b></div>
+          <div class="sc w">ΔW (कार्य)<b id="vW">0</b></div>
+        </div>
+      </div>
+    </div>
+    <div id="proc-note">समदाबी (P नियत): ΔQ = ΔU + ΔW</div>
+    <div class="slrow">
+      <input id="sl" type="range" min="0" max="100" step="1" value="35"/>
+      <button id="play" type="button">▶ चलाएँ</button>
+    </div>
+    <div class="modes">
+      <button id="m-iso" class="mbtn" type="button">समतापी</button>
+      <button id="m-isb" class="mbtn on" type="button">समदाबी</button>
+      <button id="m-isc" class="mbtn" type="button">समआयतनिक</button>
+      <button id="m-adi" class="mbtn" type="button">रुद्धोष्म</button>
+    </div>
+  </div>
+  <div id="ov"><div id="ot">3D ऊष्मागतिकी मॉडल लोड हो रहा है…</div><button id="rb" type="button">फिर से लोड करें</button></div>
+  <script>
+  (function(){
+    const ov=document.getElementById('ov'),ot=document.getElementById('ot'),rb=document.getElementById('rb');
+    rb.onclick=()=>location.reload();
+    let started=false;
+    const bail=m=>{ov.style.display='flex';ot.textContent=m;rb.style.display='inline-block';};
+    setTimeout(()=>{if(!started)bail('नेट धीमा है, इसलिए 3D इंजन अभी नहीं खुला। फिर से प्रयास करें।');},12000);
+    const load=(u,i,ok,ng)=>{if(i>=u.length)return ng();const s=document.createElement('script');s.src=u[i];s.async=true;s.onload=ok;s.onerror=()=>load(u,i+1,ok,ng);document.head.appendChild(s);};
+    load(['https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js','https://unpkg.com/three@0.128.0/build/three.min.js'],0,
+      ()=>load(['https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js','https://unpkg.com/three@0.128.0/examples/js/controls/OrbitControls.js'],0,
+        ()=>{try{if(!window.THREE||!THREE.OrbitControls)throw 0;init();started=true;ov.style.display='none';}catch(e){bail('इस फ़ोन में WebGL 3D शुरू नहीं हो सका। दूसरे टैब बंद कर रिफ्रेश करें।');}},
+        ()=>bail('टच कंट्रोल लोड नहीं हुआ। इंटरनेट चालू करके प्रयास करें।')),
+      ()=>bail('इंटरनेट बंद/धीमा है, इसलिए 3D इंजन नहीं खुला।'));
+
+    function init(){
+      const $=id=>document.getElementById(id),R=8.314,YB=-1.35,YT=1.65,RIN=1.05;
+      let mode='isb',prog=35,playing=false,pDir=1,labelsOn=true,moving=false;
+      const META={
+        iso:{name:'समतापी',note:'समतापी (T नियत): ΔU = 0 इसलिए ΔQ = ΔW (बॉयल नियम)'},
+        isb:{name:'समदाबी',note:'समदाबी (P नियत): ΔQ = ΔU + ΔW (चार्ल्स नियम)'},
+        isc:{name:'समआयतनिक',note:'समआयतनिक (V नियत): ΔW = 0 इसलिए ΔQ = ΔU'},
+        adi:{name:'रुद्धोष्म',note:'रुद्धोष्म (ΔQ = 0): ΔW = −ΔU (ऊष्मारोधी दीवारें)'}
+      };
+      const toastEl=$('toast');let tt;const toast=m=>{toastEl.textContent=m;toastEl.style.display='block';clearTimeout(tt);tt=setTimeout(()=>toastEl.style.display='none',2800);};
+      const bfull=$('bfull'),isFs=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+      const updFs=()=>{bfull.textContent=isFs()?'✕ छोटा':'⛶ फुल';};
+      bfull.onclick=()=>{const e=document.documentElement;try{if(!isFs()){const r=e.requestFullscreen||e.webkitRequestFullscreen;if(r){const p=r.call(e);if(p&&p.catch)p.catch(()=>toast('मेन्यू से Add to Home screen चुनें।'));}else toast('फ़ोन आड़ा (Landscape) करें।');}else(document.exitFullscreen||document.webkitExitFullscreen).call(document);}catch(_){toast('फ़ोन आड़ा (Landscape) करके देखें।');}};
+      document.addEventListener('fullscreenchange',updFs);document.addEventListener('webkitfullscreenchange',updFs);
+
+      const land=()=>window.innerWidth>window.innerHeight&&window.innerHeight<=540;
+      const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,.1,60);
+      const getTgt=()=>land()?new THREE.Vector3(.85,.12,0):new THREE.Vector3(0,-1.25,0);
+      const getDist=()=>land()?8.4:(window.innerWidth/window.innerHeight<.8?12.4:10.4);
+      cam.position.set(0,.4,getDist());
+      const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});
+      ren.setPixelRatio(Math.min(window.devicePixelRatio||1,1.5));ren.setSize(window.innerWidth,window.innerHeight);
+      $('wrap').appendChild(ren.domElement);
+      ren.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();bail('RAM कम होने से 3D रुका। दूसरे टैब बंद कर रिफ्रेश करें।');});
+      const ctl=new THREE.OrbitControls(cam,ren.domElement);
+      ctl.enableDamping=true;ctl.dampingFactor=.1;ctl.enablePan=false;ctl.minDistance=5;ctl.maxDistance=20;
+      ctl.target.copy(getTgt());ctl.update();ctl.addEventListener('start',()=>moving=false);
+
+      scene.add(new THREE.AmbientLight(0xdbeafe,.9));
+      const dl=new THREE.DirectionalLight(0xffffff,1.1);dl.position.set(5,8,7);scene.add(dl);
+      const fl=new THREE.DirectionalLight(0x93c5fd,.5);fl.position.set(-5,2,5);scene.add(fl);
+      const root=new THREE.Group();scene.add(root);
+
+      const glassMat=new THREE.MeshStandardMaterial({color:0xbae6fd,roughness:.12,transparent:true,opacity:.24,depthWrite:false,side:THREE.DoubleSide});
+      const cyl=new THREE.Mesh(new THREE.CylinderGeometry(RIN+.03,RIN+.03,YT-YB,28,1,true),glassMat);
+      cyl.position.y=(YB+YT)/2;cyl.renderOrder=3;root.add(cyl);
+      const rimMat=new THREE.MeshStandardMaterial({color:0x64748b,metalness:.65,roughness:.35});
+      const topRim=new THREE.Mesh(new THREE.TorusGeometry(RIN+.03,.04,10,28),rimMat);
+      topRim.rotation.x=Math.PI/2;topRim.position.y=YT;root.add(topRim);
+
+      const baseMat=new THREE.MeshStandardMaterial({color:0xd97706,metalness:.55,roughness:.35,emissive:0x7c2d12,emissiveIntensity:.2});
+      const basePlate=new THREE.Mesh(new THREE.CylinderGeometry(RIN+.14,RIN+.14,.14,28),baseMat);
+      basePlate.position.y=YB-.07;root.add(basePlate);
+
+      const jktMat=new THREE.MeshStandardMaterial({color:0xb45309,roughness:.85,side:THREE.DoubleSide});
+      const jacket=new THREE.Mesh(new THREE.CylinderGeometry(RIN+.15,RIN+.15,YT-YB+.06,24,1,true,Math.PI*.42,Math.PI*1.16),jktMat);
+      jacket.position.y=(YB+YT)/2;jacket.visible=false;root.add(jacket);
+      const adiBase=new THREE.Mesh(new THREE.CylinderGeometry(RIN+.18,RIN+.18,.26,24),jktMat);
+      adiBase.position.y=YB-.27;adiBase.visible=false;root.add(adiBase);
+
+      const flameGrp=new THREE.Group(),fMat=new THREE.MeshBasicMaterial({color:0xff6b21,transparent:true,opacity:.88});
+      const fOut=new THREE.Mesh(new THREE.ConeGeometry(.42,.56,16),fMat);
+      const fIn=new THREE.Mesh(new THREE.ConeGeometry(.2,.32,12),new THREE.MeshBasicMaterial({color:0xfef08a,transparent:true,opacity:.9}));
+      fIn.position.y=-.08;flameGrp.add(fOut,fIn);flameGrp.position.y=YB-.44;root.add(flameGrp);
+      const burner=new THREE.Mesh(new THREE.CylinderGeometry(.52,.58,.1,20),rimMat);burner.position.y=YB-.76;root.add(burner);
+
+      const pisGrp=new THREE.Group(),pMat=new THREE.MeshStandardMaterial({color:0x94a3b8,metalness:.75,roughness:.28});
+      const pDisc=new THREE.Mesh(new THREE.CylinderGeometry(RIN-.01,RIN-.01,.18,28),pMat);pDisc.position.y=.09;
+      const oRing=new THREE.Mesh(new THREE.TorusGeometry(RIN-.005,.028,8,28),new THREE.MeshStandardMaterial({color:0x1e293b,roughness:.9}));
+      oRing.rotation.x=Math.PI/2;oRing.position.y=.09;
+      const rod=new THREE.Mesh(new THREE.CylinderGeometry(.085,.085,.5,14),pMat);rod.position.y=.43;
+      const plat=new THREE.Mesh(new THREE.CylinderGeometry(.72,.72,.08,24),pMat);plat.position.y=.72;
+      pisGrp.add(pDisc,oRing,rod,plat);
+      const wMat=new THREE.MeshStandardMaterial({color:0xeab308,metalness:.7,roughness:.3});
+      const weights=[];for(let i=0;i<5;i++){const w=new THREE.Mesh(new THREE.CylinderGeometry(.52-.03*i,.52-.03*i,.072,18),wMat);w.position.y=.796+i*.082;pisGrp.add(w);weights.push(w);}
+      root.add(pisGrp);
+
+      const lockGrp=new THREE.Group(),lMat=new THREE.MeshStandardMaterial({color:0xef4444,metalness:.4,roughness:.4});
+      [-1,1].forEach(s=>{const pin=new THREE.Mesh(new THREE.CylinderGeometry(.055,.055,.32,12),lMat);pin.rotation.z=Math.PI/2;pin.position.set(s*(RIN+.14),0,0);lockGrp.add(pin);});
+      lockGrp.position.y=YB+.5+(20-10)/30*2.15+.09;lockGrp.visible=false;root.add(lockGrp);
+
+      const pGeo=new THREE.SphereGeometry(.052,8,8),pColMat=new THREE.MeshStandardMaterial({color:0xfacc15,emissive:0xf97316,emissiveIntensity:.45,roughness:.25});
+      const parts=[];for(let i=0;i<36;i++){
+        const m=new THREE.Mesh(pGeo,pColMat),a=Math.random()*6.28,r=Math.random()*.82;
+        m.position.set(Math.cos(a)*r,YB+.1+Math.random()*1.1,Math.sin(a)*r);
+        m.userData={vx:(Math.random()-.5)*1.7,vy:(Math.random()-.5)*1.7,vz:(Math.random()-.5)*1.7};
+        root.add(m);parts.push(m);
+      }
+
+      const calc=(m,p)=>{
+        const f=p/100;
+        if(m==='iso'){const V0=12,T=300,V=12+f*24,P=R*T/V,dW=Math.round(R*T*Math.log(V/V0));return{V,T,P,dU:0,dW,dQ:dW};}
+        if(m==='isb'){const V0=15,T0=300,P=R*T0/V0,V=15+f*20,T=P*V/R,dW=Math.round(P*(V-V0)),dU=Math.round(1.5*R*(T-T0));return{V,T,P,dU,dW,dQ:dU+dW};}
+        if(m==='isc'){const V=20,T0=250,T=250+f*400,P=R*T/V,dU=Math.round(1.5*R*(T-T0));return{V,T,P,dU,dW:0,dQ:dU};}
+        const V0=12,T0=600,V=12+f*24,T=T0*Math.pow(V0/V,2/3),P=R*T/V,dU=Math.round(1.5*R*(T-T0));return{V,T,P,dU,dW:-dU,dQ:0};
+      };
+      const px=V=>22+(V-8)/34*94,py=P=>70-Math.min(500,Math.max(0,P))/500*62;
+      const drawPV=(m,st)=>{
+        const pts=[];for(let i=0;i<=24;i++){const c=calc(m,i*100/24);pts.push(px(c.V).toFixed(1)+','+py(c.P).toFixed(1));}
+        $('pvCurve').setAttribute('points',pts.join(' '));
+        const rPts=[];if(m==='adi'){const P0=R*600/12;for(let i=0;i<=20;i++){const v=12+i*1.2;rPts.push(px(v).toFixed(1)+','+py(P0*12/v).toFixed(1));}}
+        $('pvRef').setAttribute('points',rPts.join(' '));
+        $('pvDot').setAttribute('cx',px(st.V).toFixed(1));$('pvDot').setAttribute('cy',py(st.P).toFixed(1));
+        $('pvLbl').textContent=META[m].name;
+      };
+      const fmt=n=>(n>0?'+':'')+n+' J';
+      const vToY=V=>YB+.5+(V-10)/30*2.15;
+      let cur=calc(mode,prog),pisY=vToY(cur.V);
+      const cA=new THREE.Color(0x38bdf8),cB=new THREE.Color(0xfacc15),cC=new THREE.Color(0xef4444),tmpC=new THREE.Color();
+
+      const applyState=()=>{
+        cur=calc(mode,prog);pisY=vToY(cur.V);pisGrp.position.y=pisY;
+        const wCnt=Math.max(1,Math.min(5,Math.ceil(cur.P/95)));
+        weights.forEach((w,i)=>w.visible=i<wCnt);
+        const isAdi=mode==='adi',isIsc=mode==='isc';
+        jacket.visible=isAdi;adiBase.visible=isAdi;burner.visible=!isAdi;flameGrp.visible=!isAdi;lockGrp.visible=isIsc;
+        baseMat.color.setHex(isAdi?0x475569:(cur.dQ<-20?0x0284c7:0xd97706));
+        fMat.color.setHex(cur.dQ<-20?0x38bdf8:0xff6b21);
+        const tn=Math.max(0,Math.min(1,(cur.T-250)/450));
+        if(tn<.5)tmpC.copy(cA).lerp(cB,tn*2);else tmpC.copy(cB).lerp(cC,(tn-.5)*2);
+        pColMat.color.copy(tmpC);pColMat.emissive.copy(tmpC);
+        $('vP').textContent=Math.round(cur.P)+' kPa';$('vV').textContent=cur.V.toFixed(1)+' L';$('vT').textContent=Math.round(cur.T)+' K';
+        $('vQ').textContent=fmt(cur.dQ);$('vU').textContent=fmt(cur.dU);$('vW').textContent=fmt(cur.dW);
+        $('sl').value=Math.round(prog);$('proc-note').textContent=META[mode].note;
+        drawPV(mode,cur);
+        const wDef=lDefs.find(d=>d.id==='wall'),sDef=lDefs.find(d=>d.id==='src');
+        if(wDef)wDef.t.textContent=isAdi?'ऊष्मारोधी कवच':'सुचालक बेलन';
+        if(sDef)sDef.t.textContent=isAdi?'बंद आधार (Q=0)':(cur.dQ<-20?'शीतलन (Q बाहर)':'ऊष्मा स्रोत (Q अंदर)');
+      };
+
+      const lDefs=[
+        {id:'wall',side:'left',col:'#38bdf8',txt:'सुचालक बेलन',par:root,loc:new THREE.Vector3(-1.12,.3,0),desc:'समतापी/समदाबी में दीवारें ऊष्मा का आदान-प्रदान करती हैं; रुद्धोष्म में यह मोटे ऊष्मारोधी कवच से ढक जाती है ताकि ΔQ = 0 रहे।'},
+        {id:'gas',side:'left',col:'#facc15',txt:'गैस अणु (U)',par:root,loc:new THREE.Vector3(-.45,-.6,0),desc:'अणुओं की गतिज ऊर्जा ही आंतरिक ऊर्जा (U) है। तापमान बढ़ने पर अणु तेज़ चलते हैं और रंग नीले से लाल हो जाता है।'},
+        {id:'src',side:'left',col:'#fb923c',txt:'ऊष्मा स्रोत (Q)',par:root,loc:new THREE.Vector3(-.45,-1.72,0),desc:'नीचे से मिलने वाली ऊष्मा (ΔQ) गैस का ताप बढ़ाने (ΔU) और पिस्टन ऊपर धकेलने के कार्य (ΔW) में खर्च होती है।'},
+        {id:'wt',side:'right',col:'#eab308',txt:'भार / दाब (P)',par:pisGrp,loc:new THREE.Vector3(.55,.92,0),desc:'पिस्टन पर रखे वज़न बाहरी दाब (P) दर्शाते हैं। समदाबी में वज़न नियत रहते हैं और समतापी प्रसार में दाब घटता है।'},
+        {id:'pis',side:'right',col:'#4ade80',txt:'पिस्टन (कार्य W)',par:pisGrp,loc:new THREE.Vector3(1.06,.09,0),desc:'गैस फैलकर पिस्टन ऊपर उठाती है तो ΔW > 0। समआयतनिक में लाल लॉक पिन पिस्टन को रोक देते हैं (ΔW = 0)।'}
+      ];
+      const NS='http://www.w3.org/2000/svg',lLayer=$('labels'),lead=$('lead');      lDefs.forEach(d=>{
+        const b=document.createElement('button');b.className='pill';b.type='button';
+        const dot=document.createElement('span');dot.className='dot';dot.style.background=d.col;
+        const t=document.createElement('span');t.textContent=d.txt;b.append(dot,t);d.el=b;d.t=t;
+        b.onclick=e=>{e.stopPropagation();lDefs.forEach(x=>x.el.classList.toggle('on',x===d));$('it').textContent=t.textContent;$('ib').textContent=d.desc;
+          $('info').style.bottom=land()?'8px':(window.innerHeight-$('panel').getBoundingClientRect().top+8)+'px';$('info').classList.add('show');};
+        lLayer.appendChild(b);
+        const ln=document.createElementNS(NS,'line');ln.setAttribute('stroke',d.col);ln.setAttribute('stroke-width','1.2');ln.setAttribute('stroke-dasharray','3 3');lead.appendChild(ln);d.ln=ln;
+        const ci=document.createElementNS(NS,'circle');ci.setAttribute('r','3');ci.setAttribute('fill',d.col);lead.appendChild(ci);d.ci=ci;
+      });
+      $('ic').onclick=()=>{lDefs.forEach(x=>x.el.classList.remove('on'));$('info').classList.remove('show');};
+
+      const setMode=m=>{mode=m;prog=0;pDir=1;playing=false;$('play').className='';$('play').textContent='▶ चलाएँ';
+        ['iso','isb','isc','adi'].forEach(k=>$('m-'+k).classList.toggle('on',k===m));applyState();};
+      ['iso','isb','isc','adi'].forEach(k=>$('m-'+k).onclick=()=>setMode(k));
+      $('sl').oninput=()=>{playing=false;$('play').className='';$('play').textContent='▶ चलाएँ';prog=Number($('sl').value);applyState();};
+      $('play').onclick=()=>{playing=!playing;$('play').className=playing?'run':'';$('play').textContent=playing?'⏸ रोकें':'▶ चलाएँ';};
+      $('blab').onclick=()=>{labelsOn=!labelsOn;$('blab').classList.toggle('on',labelsOn);};
+      $('brst').onclick=()=>{labelsOn=true;$('blab').classList.add('on');moving=true;};
+      window.addEventListener('resize',()=>{cam.aspect=window.innerWidth/window.innerHeight;cam.updateProjectionMatrix();ren.setSize(window.innerWidth,window.innerHeight);moving=true;});
+      applyState();
+
+      const tv=new THREE.Vector3(),clk=new THREE.Clock(),des=new THREE.Vector3();
+      const updLabels=()=>{
+        lLayer.style.opacity=labelsOn?'1':'0';lead.style.opacity=labelsOn?'1':'0';
+        lDefs.forEach(d=>d.el.style.pointerEvents=labelsOn?'auto':'none');if(!labelsOn)return;
+        const w=window.innerWidth,h=window.innerHeight,ld=land(),tB=$('top').getBoundingClientRect().bottom+14;
+        const pr=$('panel').getBoundingClientRect(),bB=ld?(h-14):(pr.top-14),rL=ld?(pr.left-6):(w-6);
+        lead.setAttribute('width',w);lead.setAttribute('height',h);
+        lDefs[1].loc.y=(YB+pisY)/2;
+        const L=[],Rg=[];
+        lDefs.forEach(d=>{tv.copy(d.loc).applyMatrix4(d.par.matrixWorld).project(cam);d.ax=(tv.x*.5+.5)*w;d.ay=(-tv.y*.5+.5)*h;d.vis=tv.z<1;d.py=Math.max(tB,Math.min(bB,d.ay));(d.side==='left'?L:Rg).push(d);});
+        [L,Rg].forEach(g=>{g.sort((a,b)=>a.py-b.py);for(let i=1;i<g.length;i++)if(g[i].py-g[i-1].py<30)g[i].py=g[i-1].py+30;if(g.length&&g[g.length-1].py>bB){const o=g[g.length-1].py-bB;g.forEach(x=>x.py-=o);}if(g.length&&g[0].py<tB){const s=tB-g[0].py;g.forEach(x=>x.py+=s);}});
+        lDefs.forEach(d=>{const disp=d.vis?'block':'none';d.el.style.display=disp;d.ln.style.display=disp;d.ci.style.display=disp;if(!d.vis)return;
+          d.el.style.top=d.py+'px';const pw=d.el.offsetWidth||74;let ex;
+          if(d.side==='left'){d.el.style.left='6px';d.el.style.right='auto';ex=6+pw;}
+          else{const rp=ld?(w-rL):6;d.el.style.right=rp+'px';d.el.style.left='auto';ex=w-rp-pw;}
+          d.ln.setAttribute('x1',ex);d.ln.setAttribute('y1',d.py);d.ln.setAttribute('x2',d.ax);d.ln.setAttribute('y2',d.ay);
+          d.ci.setAttribute('cx',d.ax);d.ci.setAttribute('cy',d.ay);
+        });
+      };
+
+      (function loop(){
+        requestAnimationFrame(loop);
+        const dt=Math.min(clk.getDelta(),.05),el=clk.elapsedTime;
+        if(playing){prog+=dt*26*pDir;if(prog>=100){prog=100;pDir=-1;}if(prog<=0){prog=0;pDir=1;}applyState();}
+        const spd=Math.sqrt(cur.T/300),maxY=pisY-.08,minY=YB+.08,maxR=RIN-.09;
+        parts.forEach(p=>{const u=p.userData;p.position.x+=u.vx*spd*dt;p.position.y+=u.vy*spd*dt;p.position.z+=u.vz*spd*dt;
+          if(p.position.y<minY){p.position.y=minY;u.vy=Math.abs(u.vy);}
+          if(p.position.y>maxY){p.position.y=maxY;u.vy=-Math.abs(u.vy);}
+          const r=Math.hypot(p.position.x,p.position.z);if(r>maxR){const nx=p.position.x/r,nz=p.position.z/r,dp=u.vx*nx+u.vz*nz;u.vx-=2*dp*nx;u.vz-=2*dp*nz;p.position.x=nx*maxR;p.position.z=nz*maxR;}});
+        if(flameGrp.visible){const s=Math.max(.55,Math.min(1.25,.65+Math.abs(cur.dQ)/6000))*(.9+.12*Math.sin(el*14));flameGrp.scale.set(1,s,1);}
+        if(moving){const t=getTgt();des.set(t.x,.4,getDist());cam.position.lerp(des,.12);ctl.target.lerp(t,.12);if(cam.position.distanceTo(des)<.06)moving=false;}
+        ctl.update();root.updateMatrixWorld(true);ren.render(scene,cam);updLabels();
+      })();
+    }
+  })();
+  </script>
+</body>
+</html>
